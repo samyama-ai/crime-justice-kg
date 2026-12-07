@@ -1,0 +1,10 @@
+cff-version: 1.2.0
+title: "crime-justice-kg: Multi-Jurisdiction Crime, Statutory Crosswalk & Criminal-Justice Funnel Knowledge Graph"
+message: "If you use this knowledge graph, please cite it using the metadata below."
+type: dataset
+authors:
+  - name: "Samyama.ai Research & Engineering"
+version: "1.0.0"
+date-released: "2026-12-07"
+license: "Apache-2.0"
+repository-code: "https://github.com/samyama-ai/crime-justice-kg"

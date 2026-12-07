@@ -1,0 +1,175 @@
+// @query 1. Multi-Source Graph Inventory & Open-Licence Audit | Verify 100% public-primary provenance and redistributable licences across all 11 entity labels
+MATCH (n)
+RETURN labels(n) AS entity_label, n.license AS open_license, n.source AS upstream_registry, count(n) AS node_count
+ORDER BY node_count DESC;
+
+// @query 2. IPC 1860 -> BNS 2023 Non-Bijective Statutory Splits & Merges | Traverse criminal-law succession edges where sections split (mob lynching, hit-and-run, snatching) or consolidated
+MATCH (old:StatuteSection)-[tr:SUCCEEDED_BY]->(neu:StatuteSection)
+WHERE tr.mapping_type <> "exact_renumbered"
+RETURN old.section_id AS legacy_statute, old.title AS legacy_title, tr.mapping_type AS transition_kind, neu.section_id AS new_statute_2024, neu.title AS new_title, tr.change_note AS reform_rationale
+ORDER BY tr.mapping_type ASC, legacy_statute ASC;
+
+// @query 3. Net-New BNS 2023 General-Code Offences Without Direct IPC Predecessor | Identify newly codified syndicate and national-security offences (Organised Crime BNS 111, Terrorist Act BNS 113)
+MATCH (bns:StatuteSection)-[:PART_OF_ACT]->(:Act {act_code: "IN:BNS"})
+WHERE NOT EXISTS {
+  MATCH (:StatuteSection)-[:SUCCEEDED_BY]->(bns)
+}
+MATCH (bns)-[:MAPS_TO_ICCS]->(iccs:ICCSCategory)
+RETURN bns.section_id AS bns_section, bns.title AS title, iccs.iccs_code AS unodc_iccs, iccs.name AS global_category, bns.max_punishment AS punishment
+ORDER BY bns_section ASC;
+
+// @query 4. Cross-Jurisdiction Statutory Equivalence via UNODC ICCS | Bridge Indian IPC/BNS/IT-Act/PMLA provisions to behaviourally equivalent US Title 18 and UK criminal statutes
+MATCH (s_in:StatuteSection {jurisdiction_iso: "IND"})-[:MAPS_TO_ICCS]->(iccs:ICCSCategory)<-[:MAPS_TO_ICCS]-(s_peer:StatuteSection)
+WHERE s_peer.jurisdiction_iso IN ["USA", "GBR"]
+RETURN iccs.iccs_code AS iccs_code, iccs.name AS behavioural_category, s_in.section_id AS india_provision, s_in.title AS india_title, s_peer.jurisdiction_iso AS peer_country, s_peer.section_id AS peer_provision, s_peer.title AS peer_title
+ORDER BY iccs_code ASC, india_provision ASC, peer_country ASC
+LIMIT 25;
+
+// @query 5. 4-Level UNODC ICCS Hierarchical Subtree Roll-Up | Roll up 2022 cross-national police-recorded crime rates across all leaf and intermediate ICCS categories up to top-level Divisions 01-10
+MATCH (div:ICCSCategory {level: 1})<-[:IS_A*1..2]-(leaf:ICCSCategory)<-[:TRACKS_CATEGORY]-(m:CrimeMetric {year: 2022, jurisdiction_level: "Country"})
+RETURN div.iccs_code AS division_code, div.name AS iccs_division, count(DISTINCT leaf) AS sub_categories, count(DISTINCT m.jurisdiction_id) AS reporting_countries, round(avg(m.rate_per_100k) * 100.0) / 100.0 AS mean_country_rate_per_100k
+ORDER BY division_code ASC;
+
+// @query 6. Counting-Rule Audit Across Legal Traditions | Expose Principal Offence Rule (cap=1) vs Incident-Based Multi-Offence (cap=10) counting distortions before comparing headline crime rates
+MATCH (c:Country)-[:USES_COUNTING_RULE]->(cm:CountingMethodology)
+WHERE c.iso_code IN ["IND", "USA", "GBR", "DEU", "SWE", "AUS"]
+RETURN c.iso_code AS country, c.name AS country_name, cm.name AS counting_methodology, cm.principal_offence_cap AS max_offences_counted_per_incident, cm.comparability_warning AS methodological_caveat
+ORDER BY max_offences_counted_per_incident DESC, country ASC;
+
+// @query 7. The Dark Figure of Crime (Victimization Survey vs Police Recording) | Quantify unreported crime share across offence types using US BJS NCVS and UK ONS CSEW household surveys
+MATCH (c:Country)-[:HAS_VICTIMIZATION_METRIC]->(v:VictimizationSurveyMetric)-[:CALIBRATES_DARK_FIGURE]->(iccs:ICCSCategory)
+RETURN c.iso_code AS country, v.survey_name AS survey, v.offence_domain AS offence, iccs.iccs_code AS iccs, v.survey_prevalence_per_100k AS survey_rate_per_100k, v.police_reported_share_pct AS reported_to_police_pct, v.dark_figure_unreported_pct AS unreported_dark_figure_pct
+ORDER BY unreported_dark_figure_pct DESC;
+
+// @query 8. DS-03 Rival-Hypothesis Falsification (Indian States: High FIR Rate vs Low Homicide) | Test whether high total cognizable crime rates reflect high lethal violence or high citizen FIR registration + proactive SLL enforcement
+MATCH (st:AdminRegion {country_iso: "IND"})-[:HAS_JUSTICE_FUNNEL]->(jf:JusticeFunnel {year: 2022})
+MATCH (st)-[:HAS_CRIME_METRIC]->(hom:CrimeMetric {iccs_code: "ICCS0101", year: 2022})
+WHERE st.region_type IN ["State", "UT"]
+RETURN st.name AS state_or_ut, jf.total_cognizable_rate_per_100k AS total_fir_rate, jf.ipc_rate_per_100k AS ipc_rate, jf.sll_rate_per_100k AS proactive_sll_rate, hom.rate_per_100k AS intentional_homicide_rate, jf.chargesheeting_rate_pct AS chargesheet_pct, jf.conviction_rate_pct AS conviction_pct
+ORDER BY total_fir_rate DESC
+LIMIT 12;
+
+// @query 9. Cross-National Rival-Hypothesis Check (Recorded Assault vs Homicide Across 35+ Countries) | Contrast broad intake-recorded serious assault rates against low-dark-figure intentional homicide rates
+MATCH (c:Country)-[:HAS_CRIME_METRIC]->(hom:CrimeMetric {iccs_code: "ICCS0101", year: 2022})
+MATCH (c)-[:HAS_CRIME_METRIC]->(ast:CrimeMetric {iccs_code: "ICCS020111", year: 2022})
+MATCH (c)-[:USES_COUNTING_RULE]->(cm:CountingMethodology)
+RETURN c.iso_code AS iso3, c.name AS country, ast.rate_per_100k AS recorded_serious_assault_per_100k, hom.rate_per_100k AS intentional_homicide_per_100k, cm.principal_offence_cap AS offence_cap
+ORDER BY recorded_serious_assault_per_100k DESC
+LIMIT 15;
+
+// @query 10. End-to-End Indian State Criminal-Justice Bottleneck Funnel | Identify jurisdictions with severe trial-court pendency (>90%) coupled with high undertrial prison share (>80%)
+MATCH (st:AdminRegion {country_iso: "IND"})-[:HAS_JUSTICE_FUNNEL]->(jf:JusticeFunnel {year: 2022})
+MATCH (st)-[:HAS_PRISON_METRIC]->(pm:PrisonMetric {year: 2022})
+WHERE jf.court_pendency_rate_pct >= 90.0 AND pm.undertrial_share_pct >= 75.0
+RETURN st.name AS state_or_ut, jf.chargesheeting_rate_pct AS police_chargesheet_pct, jf.court_pendency_rate_pct AS court_trial_pendency_pct, jf.conviction_rate_pct AS conviction_pct, pm.undertrial_share_pct AS prison_undertrial_pct, pm.occupancy_rate_pct AS prison_occupancy_pct
+ORDER BY prison_occupancy_pct DESC;
+
+// @query 11. Global Prison Overcrowding Benchmark (40+ Jurisdictions) | Compare prison occupancy (% of official capacity) and incarceration rate per 100k across India, Europe, US, UK, and Australia
+MATCH (c:Country)-[:HAS_PRISON_METRIC]->(pm:PrisonMetric {year: 2022})
+WHERE pm.occupancy_rate_pct > 100.0
+RETURN c.iso_code AS iso3, c.name AS country, pm.occupancy_rate_pct AS prison_occupancy_pct, pm.prisoners_per_100k AS prisoners_per_100k, pm.actual_inmates AS actual_inmates, pm.official_capacity AS official_capacity
+ORDER BY prison_occupancy_pct DESC
+LIMIT 15;
+
+// @query 12. Interstate Border-Corridor Cybercrime Spillover | Traverse (:AdminRegion)-[:BORDERS]->(:AdminRegion) to find high-cybercrime Indian states and compare them against adjacent neighbours
+MATCH (hub:AdminRegion)-[b:BORDERS]->(nbr:AdminRegion)
+MATCH (hub)-[:HAS_CRIME_METRIC]->(ch:CrimeMetric {iccs_code: "ICCS0903", year: 2022})
+MATCH (nbr)-[:HAS_CRIME_METRIC]->(cn:CrimeMetric {iccs_code: "ICCS0903", year: 2022})
+WHERE ch.rate_per_100k >= 6.0
+WITH hub.name AS cyber_hotspot_state, ch.rate_per_100k AS hotspot_cyber_rate, count(nbr) AS bordering_states, avg(cn.rate_per_100k) AS neighbour_avg_raw
+RETURN cyber_hotspot_state, hotspot_cyber_rate, bordering_states, round(neighbour_avg_raw * 100.0) / 100.0 AS neighbour_avg_cyber_rate, round((hotspot_cyber_rate - neighbour_avg_raw) * 100.0) / 100.0 AS border_gradient
+ORDER BY hotspot_cyber_rate DESC;
+
+// @query 13. Zonal Council Geographic Hierarchy Roll-Up (India) | Aggregate population-weighted crime, court pendency, prison occupancy, and suicide rates across India's 6 Zonal Councils
+MATCH (st:AdminRegion)-[:IN_ZONE]->(z:AdminRegion {region_type: "Zone"})
+MATCH (st)-[:HAS_JUSTICE_FUNNEL]->(jf:JusticeFunnel {year: 2022})
+MATCH (st)-[:HAS_PRISON_METRIC]->(pm:PrisonMetric {year: 2022})
+RETURN z.name AS zonal_council, count(st) AS states_and_uts, round(sum(st.population_millions) * 10.0) / 10.0 AS total_pop_millions, round(avg(jf.ipc_rate_per_100k) * 10.0) / 10.0 AS avg_ipc_rate, round(avg(jf.court_pendency_rate_pct) * 10.0) / 10.0 AS avg_court_pendency_pct, round(avg(pm.occupancy_rate_pct) * 10.0) / 10.0 AS avg_prison_occupancy_pct, round(avg(jf.suicide_rate_per_100k) * 10.0) / 10.0 AS avg_suicide_rate
+ORDER BY total_pop_millions DESC;
+
+// @query 14. Cybercrime & Computer-System Offences Across Europe, India, US, UK & Australia | Compare ICCS 0903 (Acts against computer systems) alongside GDP per capita and urbanization
+MATCH (c:Country)-[:HAS_CRIME_METRIC]->(cyb:CrimeMetric {iccs_code: "ICCS0903", year: 2022})
+MATCH (c)-[:HAS_SOCIOECONOMIC_CONTEXT]->(se:SocioeconomicContext {year: 2022})
+WHERE cyb.rate_per_100k > 0.0
+RETURN c.iso_code AS iso3, c.name AS country, cyb.rate_per_100k AS cyber_offences_per_100k, se.gdp_pcap_ppp AS gdp_per_capita_ppp, se.urbanization_pct AS urbanization_pct
+ORDER BY cyber_offences_per_100k DESC
+LIMIT 15;
+
+// @query 15. Socio-Economic Inequality (Gini & Youth Unemployment) vs Intentional Homicide | Join World Bank WDI inequality and youth-unemployment context with ICCS 0101 homicide rates
+MATCH (c:Country)-[:HAS_CRIME_METRIC]->(hom:CrimeMetric {iccs_code: "ICCS0101", year: 2022})
+MATCH (c)-[:HAS_SOCIOECONOMIC_CONTEXT]->(se:SocioeconomicContext {year: 2022})
+WHERE se.youth_unemployment_pct IS NOT NULL
+RETURN c.iso_code AS iso3, c.name AS country, c.world_region AS region, hom.rate_per_100k AS homicide_per_100k, se.youth_unemployment_pct AS youth_unemp_pct, se.gdp_pcap_ppp AS gdp_pcap_ppp
+ORDER BY homicide_per_100k DESC
+LIMIT 15;
+
+// @query 16. CrPC 1973 -> BNSS 2023 Procedural & Forensic Modernization | Inspect procedural transitions introducing nationwide Zero-FIR, e-FIR, and mandatory forensic visits (>=7 yr offences)
+MATCH (crpc:StatuteSection)-[:PART_OF_ACT]->(:Act {act_code: "IN:CRPC"})
+MATCH (crpc)-[tr:SUCCEEDED_BY]->(bnss:StatuteSection)-[:PART_OF_ACT]->(:Act {act_code: "IN:BNSS"})
+RETURN crpc.section_id AS legacy_crpc, bnss.section_id AS new_bnss, bnss.title AS reform_title, tr.change_note AS operational_impact, bnss.offence_summary AS statutory_mandate
+ORDER BY new_bnss ASC;
+
+// @query 17. BNSS 176(3) Forensic-Lab Demand Estimator (High-Severity BNS Offences) | Identify cognizable BNS offences carrying >=7-year/life sentences that now trigger mandatory forensic crime-scene visits
+MATCH (bns:StatuteSection)-[:PART_OF_ACT]->(:Act {act_code: "IN:BNS"})
+MATCH (bns)-[:MAPS_TO_ICCS]->(iccs:ICCSCategory)
+WHERE bns.max_punishment CONTAINS "life" OR bns.max_punishment CONTAINS "10 years" OR bns.max_punishment CONTAINS "14 years"
+RETURN bns.section_id AS bns_section, bns.title AS offence, iccs.iccs_code AS iccs_code, bns.max_punishment AS statutory_sentence
+ORDER BY bns_section ASC;
+
+// @query 18. Interstate Prison-Overcrowding Contiguity Clusters | Find adjacent pairs of Indian States where BOTH neighbours exceed 130% prison capacity (regional remand bottlenecks)
+MATCH (s1:AdminRegion)-[:BORDERS]->(s2:AdminRegion)
+MATCH (s1)-[:HAS_PRISON_METRIC]->(p1:PrisonMetric {year: 2022})
+MATCH (s2)-[:HAS_PRISON_METRIC]->(p2:PrisonMetric {year: 2022})
+WHERE s1.region_id < s2.region_id AND p1.occupancy_rate_pct >= 130.0 AND p2.occupancy_rate_pct >= 130.0
+RETURN s1.name AS state_a, p1.occupancy_rate_pct AS occ_a_pct, p1.undertrial_share_pct AS undertrial_a_pct, s2.name AS bordering_state_b, p2.occupancy_rate_pct AS occ_b_pct, p2.undertrial_share_pct AS undertrial_b_pct, round((p1.occupancy_rate_pct + p2.occupancy_rate_pct) * 10.0) / 10.0 AS combined_occ_pct
+ORDER BY combined_occ_pct DESC;
+
+// @query 19. Economic, Fraud, Corruption & Money-Laundering Ecosystem (ICCS Division 07) | Trace Division 07 sub-categories across statutory acts and top reporting jurisdictions
+MATCH (d7:ICCSCategory {iccs_code: "ICCS07"})<-[:IS_A*1..2]-(sub:ICCSCategory)
+OPTIONAL MATCH (st:StatuteSection)-[:MAPS_TO_ICCS]->(sub)
+OPTIONAL MATCH (cm:CrimeMetric {year: 2022, jurisdiction_level: "Country"})-[:TRACKS_CATEGORY]->(sub)
+RETURN sub.iccs_code AS iccs_code, sub.name AS economic_crime_category, count(DISTINCT st) AS mapped_statutes, count(DISTINCT cm) AS reporting_countries, round(avg(cm.rate_per_100k) * 100.0) / 100.0 AS mean_recorded_rate_per_100k
+ORDER BY iccs_code ASC;
+
+// @query 20. Environmental & Wildlife Crime Profile Across Europe (ICCS Division 10) | Rank jurisdictions recording environmental pollution, illegal waste dumping, and wildlife offences (ICCS 1001-1004)
+MATCH (d10:ICCSCategory {iccs_code: "ICCS10"})<-[:IS_A]-(leaf:ICCSCategory)<-[:TRACKS_CATEGORY]-(m:CrimeMetric {year: 2022})<-[:HAS_CRIME_METRIC]-(c:Country)
+WHERE m.rate_per_100k > 0.0
+RETURN c.iso_code AS iso3, c.name AS country, count(DISTINCT leaf) AS env_crime_subtypes, round(sum(m.rate_per_100k) * 100.0) / 100.0 AS total_env_crime_per_100k
+ORDER BY total_env_crime_per_100k DESC
+LIMIT 12;
+
+// @query 21. Public-Health & Mental-Health Bridge (NCRB ADSI Suicide Rate vs Justice Profile) | Inspect Indian State/UT suicide mortality rates alongside social and statutory funnel indicators
+MATCH (st:AdminRegion {country_iso: "IND"})-[:HAS_JUSTICE_FUNNEL]->(jf:JusticeFunnel {year: 2022})
+MATCH (st)-[:IN_ZONE]->(z:AdminRegion)
+WHERE st.region_type = "State"
+RETURN st.name AS state, z.name AS zone, jf.suicide_rate_per_100k AS adsi_suicide_rate_per_100k, jf.ipc_rate_per_100k AS ipc_rate_per_100k, jf.conviction_rate_pct AS conviction_pct
+ORDER BY adsi_suicide_rate_per_100k DESC
+LIMIT 12;
+
+// @query 22. Year-over-Year Trajectory (2021 -> 2022) in Recorded Fraud & Cybercrime | Measure post-pandemic shift in fraud (ICCS 0701) and computer-system offences (ICCS 0903) across European reporters
+MATCH (c:Country)-[:HAS_CRIME_METRIC]->(m21:CrimeMetric {year: 2021})-[:TRACKS_CATEGORY]->(cat:ICCSCategory)
+MATCH (c)-[:HAS_CRIME_METRIC]->(m22:CrimeMetric {year: 2022})-[:TRACKS_CATEGORY]->(cat)
+WHERE cat.iccs_code IN ["ICCS0701", "ICCS0903"] AND m21.rate_per_100k > 1.0
+RETURN c.iso_code AS iso3, c.name AS country, cat.iccs_code AS iccs, cat.name AS offence, m21.rate_per_100k AS rate_2021, m22.rate_per_100k AS rate_2022, round((m22.rate_per_100k - m21.rate_per_100k) * 100.0) / 100.0 AS yoy_delta_per_100k
+ORDER BY yoy_delta_per_100k DESC
+LIMIT 15;
+
+// @query 23. Organized Crime & Narcotics Nexus (ICCS 09051 & ICCS 0601) | Compare jurisdictions reporting both organized criminal group participation and controlled-drug offences
+MATCH (c:Country)-[:HAS_CRIME_METRIC]->(org:CrimeMetric {iccs_code: "ICCS09051", year: 2022})
+MATCH (c)-[:HAS_CRIME_METRIC]->(drg:CrimeMetric {iccs_code: "ICCS0601", year: 2022})
+WHERE org.rate_per_100k > 0.0
+RETURN c.iso_code AS iso3, c.name AS country, org.rate_per_100k AS organized_crime_per_100k, drg.rate_per_100k AS drug_offences_per_100k
+ORDER BY organized_crime_per_100k DESC
+LIMIT 12;
+
+// @query 24. Legal-Judgments Federation Bridge Readiness (Canonical Indian Acts) | Verify canonical Act.name keys ready for zero-touch --dedup-keys merge with legal-judgments-graph-kg
+MATCH (a:Act {jurisdiction_iso: "IND"})<-[:PART_OF_ACT]-(s:StatuteSection)-[:MAPS_TO_ICCS]->(iccs:ICCSCategory)
+RETURN a.name AS canonical_act_name, a.act_code AS act_code, a.status AS statutory_status, count(DISTINCT s) AS modelled_sections, collect(DISTINCT iccs.iccs_code) AS bridged_iccs_codes
+ORDER BY modelled_sections DESC, canonical_act_name ASC;
+
+// @query 25. Fast-Track Court & Forensic Capacity Triage Score (Pareto Pre-Ranking) | Rank Indian states by composite backlog pressure (population × pendency × prison overcrowding × undertrial share) for OR resource allocation
+MATCH (st:AdminRegion {country_iso: "IND", region_type: "State"})-[:HAS_JUSTICE_FUNNEL]->(jf:JusticeFunnel {year: 2022})
+MATCH (st)-[:HAS_PRISON_METRIC]->(pm:PrisonMetric {year: 2022})
+RETURN st.name AS state, st.population_millions AS pop_m, jf.court_pendency_rate_pct AS pendency_pct, pm.occupancy_rate_pct AS prison_occ_pct, pm.undertrial_share_pct AS undertrial_pct, round((jf.court_pendency_rate_pct * pm.occupancy_rate_pct * pm.undertrial_share_pct) / 10000.0) AS backlog_overcrowding_pressure_index
+ORDER BY backlog_overcrowding_pressure_index DESC
+LIMIT 12;

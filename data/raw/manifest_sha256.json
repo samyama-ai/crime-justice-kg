@@ -1,0 +1,11 @@
+{
+  "eurostat_crim_off_cat_2021_2022.json": "28d999b5bb4b27af32eef719f06d33cb8979d1322ebb0fc1f3dda1b29f755d14",
+  "eurostat_crim_pris_cap_2021_2022.json": "6fbd952c603c3a7e594612e464e5ed3ac287eb2e67a6611a73b79f2655cab120",
+  "manifest_sha256.json": "c19bc5d56cb2d5b9d0d98aaa2df8cf1b29124f856d91bcf6826e703967674de9",
+  "worldbank_ny_gdp_pcap_pp_cd_2021_2022.json": "b83816de9ecada129beabd462c451e3c114a359eb5614baeba27c605b0b8dcaf",
+  "worldbank_si_pov_gini_2021_2022.json": "c5e59bff917c7fd4fa6c32bdd674f2e913e86b121aef8fe8de6d7f4ee55588cc",
+  "worldbank_sl_uem_1524_zs_2021_2022.json": "04f7b4317b101781533ff89c7acdd3e7d8361aabb3f922b24480fef31021f456",
+  "worldbank_sp_pop_totl_2021_2022.json": "9999760eb7ae0b0ae4a84a5a70c5b806078578ea189f3d5ad37c11c658d9b46a",
+  "worldbank_sp_urb_totl_in_zs_2021_2022.json": "81cbe8c1fb4a3dfcad9e9e7957ed6b2b91b38a9500b15ffc61f8d46c3cf63975",
+  "worldbank_vc_ihr_psrc_p5_2021_2022.json": "141d53c0465733016aab0bc67a1a20c00524af7598604070197971e23ea5a8a0"
+}

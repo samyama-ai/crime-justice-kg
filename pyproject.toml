@@ -1,0 +1,10 @@
+[project]
+name = "crime-justice-kg"
+version = "1.0.0"
+description = "Multi-jurisdiction crime, IPC-BNS-ICCS statutory crosswalk, counting-methodology provenance, spatial contiguity & criminal-justice funnel knowledge graph on Samyama Graph"
+readme = "README.md"
+license = { text = "Apache-2.0" }
+requires-python = ">=3.10"
+dependencies = [
+    "samyama>=0.7.0",
+]

@@ -1,0 +1,73 @@
+server:
+  name: crime-justice-kg
+  version: 1.0.0
+  description: >
+    Multi-jurisdiction crime, IPC 1860 <-> BNS 2023 <-> UNODC ICCS statutory crosswalk,
+    counting-rule & victimization dark-figure provenance, and criminal-justice funnel tools.
+
+tools:
+  - name: ipc_to_bns_crosswalk
+    description: Resolve an Indian Penal Code (IPC 1860) or CrPC section to its Bharatiya Nyaya Sanhita (BNS 2023) / BNSS successor(s), mapping type (exact/split/merged), and UNODC ICCS category.
+    parameters:
+      section_number:
+        type: string
+        description: Legacy IPC or CrPC section number (e.g. "302", "304A", "379", "420", "154")
+    cypher: |
+      MATCH (old:StatuteSection {section_number: $section_number})-[tr:SUCCEEDED_BY]->(neu:StatuteSection)
+      OPTIONAL MATCH (neu)-[:MAPS_TO_ICCS]->(iccs:ICCSCategory)
+      RETURN old.section_id AS legacy_id, old.title AS legacy_title, tr.mapping_type AS mapping_type,
+             neu.section_id AS bns_2024_id, neu.title AS new_title, tr.change_note AS change_note,
+             iccs.iccs_code AS iccs_code, iccs.name AS iccs_category
+
+  - name: cross_country_iccs_comparison
+    description: Compare police-recorded crime rates per 100k for a UNODC ICCS code across countries alongside each jurisdiction's counting-rule cap and warning.
+    parameters:
+      iccs_code:
+        type: string
+        description: UNODC ICCS code (e.g. "ICCS0101" homicide, "ICCS0701" fraud, "ICCS0903" cybercrime, "ICCS0401" robbery)
+    cypher: |
+      MATCH (c:Country)-[:HAS_CRIME_METRIC]->(m:CrimeMetric {iccs_code: $iccs_code, year: 2022})
+      OPTIONAL MATCH (c)-[:USES_COUNTING_RULE]->(cm:CountingMethodology)
+      RETURN c.iso_code AS iso3, c.name AS country, m.rate_per_100k AS rate_per_100k,
+             cm.name AS counting_rule, cm.principal_offence_cap AS offence_cap, cm.comparability_warning AS caveat
+      ORDER BY m.rate_per_100k DESC
+      LIMIT 25
+
+  - name: dark_figure_victimization_audit
+    description: Retrieve household victimization survey prevalence vs police-reported share (dark-figure unreported %) from US BJS NCVS and UK ONS CSEW.
+    parameters: {}
+    cypher: |
+      MATCH (c:Country)-[:HAS_VICTIMIZATION_METRIC]->(v:VictimizationSurveyMetric)-[:CALIBRATES_DARK_FIGURE]->(iccs:ICCSCategory)
+      RETURN c.iso_code AS country, v.survey_name AS survey, v.offence_domain AS offence,
+             iccs.iccs_code AS iccs_code, v.survey_prevalence_per_100k AS survey_rate,
+             v.police_reported_share_pct AS reported_pct, v.dark_figure_unreported_pct AS unreported_pct
+      ORDER BY unreported_pct DESC
+
+  - name: india_state_justice_funnel
+    description: Inspect an Indian State or UT's police FIR rate, chargesheeting %, trial-court pendency %, conviction %, prison occupancy %, undertrial share %, and ADSI suicide rate.
+    parameters:
+      state_name:
+        type: string
+        description: Indian State or Union Territory name (e.g. "Maharashtra", "Kerala", "Karnataka", "Uttar Pradesh", "Delhi")
+    cypher: |
+      MATCH (st:AdminRegion {country_iso: "IND", name: $state_name})-[:HAS_JUSTICE_FUNNEL]->(jf:JusticeFunnel {year: 2022})
+      MATCH (st)-[:HAS_PRISON_METRIC]->(pm:PrisonMetric {year: 2022})
+      RETURN st.name AS state, st.region_id AS code, jf.ipc_rate_per_100k AS ipc_rate,
+             jf.sll_rate_per_100k AS sll_rate, jf.cybercrime_rate_per_100k AS cyber_rate,
+             jf.chargesheeting_rate_pct AS chargesheet_pct, jf.court_pendency_rate_pct AS court_pendency_pct,
+             jf.conviction_rate_pct AS conviction_pct, pm.occupancy_rate_pct AS prison_occupancy_pct,
+             pm.undertrial_share_pct AS undertrial_pct, jf.suicide_rate_per_100k AS suicide_rate
+
+  - name: border_corridor_spillover
+    description: Compare an Indian State/UT's crime and prison overcrowding profile against all spatially bordering states (:BORDERS).
+    parameters:
+      state_name:
+        type: string
+        description: Focal Indian State or UT name
+    cypher: |
+      MATCH (s:AdminRegion {name: $state_name})-[:BORDERS]->(nbr:AdminRegion)
+      MATCH (nbr)-[:HAS_JUSTICE_FUNNEL]->(jf:JusticeFunnel {year: 2022})
+      MATCH (nbr)-[:HAS_PRISON_METRIC]->(pm:PrisonMetric {year: 2022})
+      RETURN nbr.name AS bordering_state, jf.ipc_rate_per_100k AS ipc_rate,
+             jf.cybercrime_rate_per_100k AS cyber_rate, pm.occupancy_rate_pct AS prison_occupancy_pct
+      ORDER BY cyber_rate DESC
