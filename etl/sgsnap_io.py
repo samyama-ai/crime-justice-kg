@@ -52,7 +52,9 @@ def write_sgsnap(
     with gzip.open(out_path, "wt", encoding="utf-8") as gz:
         gz.write(json.dumps(header, separators=(",", ":")) + "\n")
         for h in hierarchies or []:
-            rec = {"t": "h", **h}
+            ets = h.get("edge_types") or ([h["edge_type"]] if "edge_type" in h else [])
+            rev = h.get("reverse", str(h.get("direction", "outgoing")).lower() == "incoming")
+            rec = {"t": "h", "name": h["name"], "edge_types": ets, "reverse": bool(rev)}
             gz.write(json.dumps(rec, separators=(",", ":")) + "\n")
         for n in nodes:
             rec = {
